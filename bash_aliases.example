@@ -254,7 +254,12 @@ vnew() {
 	# Activate + basic upgrades
 	# shellcheck disable=SC1090
 	source "$dir/bin/activate" || return 1
-	python -m pip install -U pip setuptools wheel >/dev/null
+
+	python -m pip install -U pip setuptools wheel || {
+		echo "⚠ venv activated, but pip/setuptools/wheel upgrade failed."
+		return 1
+	}
+
 	echo "✓ activated: $dir"
 }
 
@@ -377,13 +382,50 @@ EOF
 }
 
 t() {
-	ollama run gpt-oss:20b "${*:-hello}"
+	#ollama run gpt-oss:20b "${*:-hello}"
+	#ollama run hf.co/bartowski/SmolLM2-1.7B-Instruct-GGUF:Q4_K_M --think=false --verbose "${*:-hello}"
+	ollama run qwen3.5:9b "${*:-hello}"
+}
+
+# require jq and curl for this to work. Set DISCORD_WEBHOOK in your environment first.
+discord() {
+	if [[ -z "${DISCORD_WEBHOOK:-}" ]]; then
+		echo "DISCORD_WEBHOOK is not configured." >&2
+		return 1
+	fi
+
+	curl --fail-with-body -sS \
+		-X POST "$DISCORD_WEBHOOK" \
+		-H "Content-Type: application/json" \
+		-d "$(jq -n \
+			--arg msg "$*" \
+			--arg user "$(hostname)" \
+			'{
+                content: $msg,
+                username: $user,
+                allowed_mentions: {parse: []}
+            }')"
 }
 
 # Media Helpers
 #if you have a floppy drive, this will conflict with minfo, so you can rename it to something else if you ever need
 minfo() {
 	ffprobe -hide_banner -i "$1"
+}
+
+vgrab() {
+	[[ $# -ge 1 ]] || {
+		echo "usage: vgrab <input> [output.mp4]"
+		return 2
+	}
+
+	local in="$1"
+	local out="${2:-stream.mp4}"
+
+	ffmpeg -hide_banner \
+		-i "$in" \
+		-c copy \
+		"$out"
 }
 
 exifstrip() {
@@ -792,7 +834,7 @@ vup() {
 		# multi-network split-tunnel example :
 		#--split-tunnel 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
 		# 10.0.0.0/8 breaks hide.me vpn port forwarding
-		# add --pf for port forwarding 
+		# add --pf for port forwarding
 
 		sudo -n setsid ./hide.me \
 			--dns 1.1.1.1:53,8.8.8.8:53 \
@@ -1049,6 +1091,44 @@ vpnsetup() {
 	echo "✓ hide.me installed."
 	echo "  Use: vup"
 	echo "  Use: vdown"
+}
+
+installbashhelpers() {
+
+	echo "➜ Updating apt..."
+
+	sudo apt update || {
+		echo "✗ apt update failed."
+		return 1
+	}
+	echo "➜ Downloading bash helpers..."
+
+	sudo apt install \
+		git \
+		curl \
+		jq \
+		ripgrep \
+		python3-venv \
+		python3-pip \
+		ffmpeg \
+		libimage-exiftool-perl \
+		wireguard-tools || {
+		echo "✗ Failed to install core Bash helper dependencies."
+		return 1
+	}
+
+	sudo apt install \
+		7zip \
+		unrar \
+		rpm2cpio \
+		squashfs-tools \
+		zstd || {
+		echo "✗ Failed to install archive helper dependencies."
+		return 1
+	}
+
+	echo "✓ Bash helpers installed"
+
 }
 
 #lsblk -f
