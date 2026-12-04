@@ -3302,7 +3302,19 @@ firefox_remove() {
 }
 
 install_tor_browser() {
-	local version="${1:-15.0.19}"
+	local version="${1:-$(curl -fsSL https://dist.torproject.org/torbrowser/ |
+		grep -oE 'href="[0-9]+\.[0-9]+(\.[0-9]+)?/"' |
+		sed -E 's/href="([^"]+)\/"/\1/' |
+		sort -V |
+		tail -n1)}"
+
+	[[ -n "$version" ]] || {
+		echo "✗ Could not determine latest Tor Browser version."
+		return 1
+	}
+
+	echo "➜ Latest Tor Browser version: $version"
+	msg_start "Installing Tor Browser…"
 
 	local base_dir="$HOME/TOR"
 	local install_dir="$base_dir/tor-browser"
@@ -3550,9 +3562,11 @@ install_tor_browser_addons() {
 	# Add-ons from addons.mozilla.org "latest" endpoints
 	local youtube_adblock_url="https://addons.mozilla.org/firefox/downloads/latest/adblock-for-youtube/latest.xpi"
 	local privacy_badger_url="https://addons.mozilla.org/firefox/downloads/latest/privacy-badger17/latest.xpi"
+	local flash_video_downloader_url="https://addons.mozilla.org/firefox/downloads/latest/nrn-flash-video-downloader/latest.xpi"
 
 	local youtube_adblock_xpi="$ext_dir/adblock-for-youtube.xpi"
 	local privacy_badger_xpi="$ext_dir/privacy-badger.xpi"
+	local flash_video_downloader_xpi="$ext_dir/flash-video-downloader.xpi"
 
 	if [[ ! -d "$browser_dir" ]]; then
 		echo "✗ Tor Browser not found at:"
@@ -3578,7 +3592,15 @@ install_tor_browser_addons() {
 		return 1
 	}
 
-	chmod 644 "$youtube_adblock_xpi" "$privacy_badger_xpi"
+	curl -L --fail -o "$flash_video_downloader_xpi" "$flash_video_downloader_url" || {
+		echo "✗ Failed to download Flash Video Downloader extension."
+		return 1
+	}
+
+	chmod 644 \
+		"$youtube_adblock_xpi" \
+		"$privacy_badger_xpi" \
+		"$flash_video_downloader_xpi"
 
 	if [[ -f "$policy_file" ]]; then
 		cp -a "$policy_file" "$policy_file.bak.$(date +%F_%H%M%S)"
@@ -3590,7 +3612,8 @@ install_tor_browser_addons() {
     "Extensions": {
       "Install": [
         "file://${youtube_adblock_xpi}",
-        "file://${privacy_badger_xpi}"
+        "file://${privacy_badger_xpi}",
+		"file://${flash_video_downloader_xpi}"
       ]
     }
   }
@@ -3605,6 +3628,7 @@ EOF
 	echo "Extensions:"
 	echo "  $youtube_adblock_xpi"
 	echo "  $privacy_badger_xpi"
+	echo "  $flash_video_downloader_xpi"
 	echo
 	echo "Restart Tor Browser, then check:"
 	echo "  about:policies"
@@ -3619,7 +3643,7 @@ install_openshot() {
 
 	sudo add-apt-repository -y ppa:openshot.developers/ppa
 	sudo apt update
-	sudo apt install -y openshot-qt python3-openshot
+	sudo apt install openshot-qt python3-openshot
 
 	msg_end "OpenShot Video Editor installed successfully."
 }
@@ -4647,6 +4671,11 @@ EOF
 			;;
 		luks)
 			menu_luks
+			;;
+		plymouthsplash)
+			sudo update-alternatives --config default.plymouth
+			msg_confirm "Update initramfs?" || return 1
+			sudo update-initramfs -u
 			;;
 		*)
 			echo "Invalid option. Please try again."
