@@ -1403,8 +1403,16 @@ EOF
 install_ledger_live() {
 
 	# ---- Config ----
-	#local ver="2.133.0"
-	local ver="4.8.0"
+	local ver
+	ver="$(curl -fsSL https://download.live.ledger.com/index.html |
+		grep -oE 'ledger-live-desktop-[0-9]+\.[0-9]+\.[0-9]+-linux-x86_64\.AppImage' |
+		cut -d- -f4 | sort -V | tail -n1)"
+
+	[[ -n "$ver" ]] || {
+		echo "❌ Unable to retrieve Ledger Live version."
+		return 1
+	}
+
 	local app="ledger-live-desktop-${ver}-linux-x86_64"
 	local archive="${app}.AppImage"
 	local url="https://download.live.ledger.com/${archive}"
