@@ -39,6 +39,17 @@ if command -v java &>/dev/null; then
 	fi
 fi
 
+github_latest_tag() {
+	curl -fsSL "https://api.github.com/repos/$1/releases/latest" |
+		jq -er '.tag_name'
+}
+
+github_latest_asset() {
+	curl -fsSL "https://api.github.com/repos/$1/releases/latest" |
+		jq -er --arg pattern "$2" \
+			'first(.assets[] | select(.name | test($pattern)) | .browser_download_url)'
+}
+
 #######
 # GUI #
 #######
@@ -420,7 +431,11 @@ install_nodejs() {
 	##########
 	#https://www.jemrf.com/pages/how-to-install-nvm-and-node-js-on-raspberry-pi
 	echo "Installing Node.js®..."
-	curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | bash
+	#curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | bash
+	local ver
+	ver="$(github_latest_tag nvm-sh/nvm)" || return 1
+
+	curl -fsSL "https://raw.githubusercontent.com/nvm-sh/nvm/${ver}/install.sh" | bash
 	export NVM_DIR="$HOME/.nvm"
 	[ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"                   # This loads nvm
 	[ -s "$NVM_DIR/bash_completion" ] && \. "$NVM_DIR/bash_completion" # This loads nvm bash_completion
@@ -1347,8 +1362,13 @@ install_etcher_portable() {
 	echo "Installing Balena Etcher (portable)..."
 
 	local base_dir="$HOME/.local/share/balena-etcher"
-	local downloadFile="balenaEtcher-linux-x64-2.1.4"
-	local archive="${downloadFile}.zip"
+	# Get the latest release asset
+	local url
+	url="$(github_latest_asset balena-io/etcher \
+		'^(balena)?[Ee]tcher-linux-x64-[0-9.]+\.zip$')" || return 1
+
+	local archive="${url##*/}"
+	local downloadFile="${archive%.zip}"
 
 	mkdir -p "$base_dir"
 	cd "$base_dir" || {
@@ -1359,29 +1379,38 @@ install_etcher_portable() {
 	# Download if missing
 	if [[ ! -f "$archive" ]]; then
 		echo "Downloading $archive..."
-		curl -L -o "$archive" \
-			"https://github.com/balena-io/etcher/releases/download/v2.1.4/${archive}"
+		curl -fL -o "$archive" "$url" || return 1
 	fi
 
 	# Unpack
-	unzip -oq "$archive"
-	mv -f "$base_dir/balenaEtcher-linux-x64" "$base_dir/$downloadFile"
-	cd "$base_dir/$downloadFile" || {
-		echo "Unzip failed."
+	local extracted_dir
+	extracted_dir="$(unzip -Z1 "$archive" |
+		sed -nE 's|^([^/]+)/chrome-sandbox$|\1|p')"
+
+	[[ -n "$extracted_dir" ]] || {
+		echo "❌ Unable to determine extracted directory."
 		return 1
 	}
+
+	if [[ ! -d "$downloadFile" ]]; then
+		unzip -oq "$archive" || return 1
+		[[ "$extracted_dir" == "$downloadFile" ]] ||
+			mv -T "$extracted_dir" "$downloadFile" || return 1
+	fi
+
+	cd "$base_dir/$downloadFile" || return 1
 
 	# Get Icon
 	wget -O balenaEtcher.png https://raw.githubusercontent.com/balena-io/etcher/master/assets/icon.png
 	sudo mv balenaEtcher.png /usr/share/pixmaps/
 
 	# Fix sandbox permissions
-	chmod +x balena-etcher
+	#chmod +x balena-etcher
 	sudo chown root:root chrome-sandbox
 	sudo chmod 4755 chrome-sandbox
 
 	# Create/refresh system-wide link
-	sudo ln -sf "$base_dir/$downloadFile/balena-etcher" /usr/local/bin/balena-etcher
+	sudo ln -sf "$base_dir/$downloadFile/etcher" /usr/local/bin/balena-etcher
 
 	# Desktop entry
 	mkdir -p "$HOME/.local/share/applications"
@@ -4457,7 +4486,17 @@ menu_main() {
 			install_etcher_portable
 			;;
 		5)
-			install_deb_packages "https://launchpad.net/veracrypt/trunk/1.26.24/+download/veracrypt-1.26.24-Ubuntu-25.04-amd64.deb"
+			local os_ver url
+			os_ver="$(
+				. /etc/os-release
+				echo "$VERSION_ID"
+			)"
+
+			url="$(github_latest_asset veracrypt/VeraCrypt \
+				"^veracrypt-[0-9.]+-Ubuntu-${os_ver//./[.]}-amd64\.deb$")" ||
+				continue
+
+			install_deb_packages "$url"
 			;;
 		6)
 			menu_dev
@@ -4509,10 +4548,20 @@ menu_main() {
 			sudo snap install freecad --candidate
 			;;
 		22)
-			install_appimages "https://github.com/SoftFever/OrcaSlicer/releases/download/v2.3.1/OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.3.1.AppImage"
+			local url
+			url="$(github_latest_asset OrcaSlicer/OrcaSlicer \
+				'^OrcaSlicer_Linux_AppImage_Ubuntu[0-9]+_V[0-9.]+\.AppImage$')" ||
+				continue
+
+			install_appimages "$url"
 			;;
 		23)
-			install_deb_packages "https://download1.repetier.com/files/server/debian-amd64/Repetier-Server-1.4.16-Linux.deb"
+			local url
+			url="$(github_latest_asset repetier/Repetier-Server \
+				'^Repetier-Server-[0-9.]+-linux-amd64\.deb$')" ||
+				continue
+
+			install_deb_packages "$url"
 			;;
 		24)
 			sudo snap install rpi-imager
