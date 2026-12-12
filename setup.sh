@@ -951,7 +951,7 @@ install_shared_apt_packages() {
 		unzip dos2unix fwupd geany gparted gpart
 		htop mtools lm-sensors
 		#rpi-imager #qt5 🤔 apt rdepends --installed libqt5core5t64
-		pv tree ripgrep fzf #jq file
+		pv tree ripgrep fzf jq #file
 		smartmontools usbutils usb-modeswitch
 		sleuthkit #autopsy  mac-robber
 		gtkhash
