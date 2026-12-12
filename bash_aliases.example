@@ -201,7 +201,6 @@ inspect
 
 branches
   gb [args]          branch
-  go <thing>         checkout (old)
   gsw <branch>       switch (new)
   gswc <branch>      create + switch
 
@@ -429,14 +428,12 @@ vgrab() {
 }
 
 exifstrip() {
-	[[ $# -ge 1 ]] || {
-		echo "usage: exifstrip <input>"
-		return 2
-	}
-	local in="$1"
+    [[ $# -ge 1 ]] || {
+        echo "usage: exifstrip <input> [input ...]"
+        return 2
+    }
 
-	exiftool -all= "$in"
-
+    exiftool -all= "$@"
 }
 
 vwebp() {
@@ -775,8 +772,8 @@ mknpmnode() {
 		return 1
 	fi
 
-	#mkdir tommy-tester
-	#cd tommy-tester
+	#mkdir project-directory
+	#cd project-directory
 	#run from inside directory
 
 	npm init -y
