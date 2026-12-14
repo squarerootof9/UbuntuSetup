@@ -40,7 +40,13 @@ extract() {
 		return 2
 	}
 
-	local f cmd out
+	local f cmd out type inner description header
+
+	command -v file >/dev/null 2>&1 || {
+		echo "extract: missing tool: file" >&2
+		return 1
+	}
+
 	for f in "$@"; do
 		[[ -f "$f" ]] || {
 			echo "extract: not a file: $f" >&2
@@ -51,46 +57,82 @@ extract() {
 
 		f="$(readlink -f -- "$f")"
 
-		local _nocase_was_set
-		shopt -q nocasematch && _nocase_was_set=1 || _nocase_was_set=0
-		shopt -s nocasematch
+		# Identify file type by content
+		type="$(LC_ALL=C file -b --mime-type -- "$f")"
 
-		case "$f" in
-		*.tar.bz2 | *.tbz2) cmd=(tar -xjf "$f") ;;
-		*.tar.gz | *.tgz) cmd=(tar -xzf "$f") ;;
-		*.tar.xz | *.txz) cmd=(tar -xJf "$f") ;;
-		*.tar.zst | *.tzst) cmd=(tar --zstd -xf "$f") ;;
-		*.tar.lzma) cmd=(tar --lzma -xf "$f") ;;
-		*.tar) cmd=(tar -xf "$f") ;;
+		# Identify compressed tar archives
+		case "$type" in
+		application/gzip | application/x-gzip | \
+		application/x-bzip2 | application/x-xz | \
+		application/zstd | application/x-zstd | \
+		application/x-lzma)
 
-		*.bz2) cmd=(bunzip2 -- "$f") ;;
-		*.gz) cmd=(gunzip -- "$f") ;;
-		*.xz) cmd=(unxz -- "$f") ;;
-		*.zst) cmd=(unzstd -- "$f") ;;
-		*.Z) cmd=(uncompress -- "$f") ;;
+			inner="$(LC_ALL=C file -bz --mime-type -- "$f")"
 
-		*.zip) cmd=(unzip -q -- "$f") ;;
-		*.7z) cmd=(7z x -y -- "$f") ;;
-		*.rar) cmd=(unrar x -o+ -- "$f") ;;
+			if [[ "$inner" == application/x-tar ]]; then
+				type="tar:$type"
+			fi
+			;;
 
-		*.deb) cmd=(dpkg-deb -x "$f" "$out") ;;
-		*.rpm) cmd=(bash -lc 'mkdir -p "$1" && rpm2cpio "$2" | (cd "$1" && cpio -idmu)' _ "$out" "$f") ;;
+		# Identify SquashFS and AppImage files
+		application/octet-stream | \
+		application/x-executable | \
+		application/x-pie-executable | \
+		application/x-sharedlib | \
+		application/x-elf | \
+		application/vnd.appimage | \
+		application/x-appimage)
 
-		*.appimage) cmd=(bash -lc 'mkdir -p "$1" && chmod +x "$2" && (cd "$1" && "$2" --appimage-extract >/dev/null)' _ "$out" "$f") ;;
-		*.squashfs | *.sqsh) cmd=(unsquashfs "$f") ;;
+			description="$(LC_ALL=C file -b -- "$f")"
 
-		*)
-			echo "extract: don't know how to extract: $f" >&2
-			continue
+			if [[ "$description" == Squashfs* ]]; then
+				type="application/x-squashfs"
+			else
+				header="$(od -An -v -tx1 -N11 -- "$f")"
+				header="${header//[[:space:]]/}"
+
+				if [[ "$header" == 7f454c46????????414902 ]]; then
+					type="application/x-appimage"
+				fi
+			fi
 			;;
 		esac
 
-		[[ $_nocase_was_set -eq 1 ]] || shopt -u nocasematch
+		case "$type" in
+		tar:application/x-bzip2) cmd=(tar -xjf "$f") ;;
+		tar:application/gzip | tar:application/x-gzip) cmd=(tar -xzf "$f") ;;
+		tar:application/x-xz) cmd=(tar -xJf "$f") ;;
+		tar:application/zstd | tar:application/x-zstd) cmd=(tar --zstd -xf "$f") ;;
+		tar:application/x-lzma) cmd=(tar --lzma -xf "$f") ;;
+		application/x-tar) cmd=(tar -xf "$f") ;;
+
+		application/x-bzip2) cmd=(bunzip2 -- "$f") ;;
+		application/gzip | application/x-gzip) cmd=(gunzip -- "$f") ;;
+		application/x-xz) cmd=(unxz -- "$f") ;;
+		application/zstd | application/x-zstd) cmd=(unzstd -- "$f") ;;
+		application/x-compress) cmd=(uncompress -- "$f") ;;
+
+		application/zip) cmd=(unzip -q -- "$f") ;;
+		application/x-7z-compressed) cmd=(7z x -y -- "$f") ;;
+		application/vnd.rar | application/x-rar | application/x-rar-compressed) cmd=(unrar x -o+ -- "$f") ;;
+
+		application/vnd.debian.binary-package | application/x-deb) cmd=(dpkg-deb -x "$f" "$out") ;;
+		application/x-rpm) cmd=(bash -lc 'mkdir -p "$1" && rpm2cpio "$2" | (cd "$1" && cpio -idmu)' _ "$out" "$f") ;;
+
+		application/x-appimage) cmd=(bash -lc 'mkdir -p "$1" && chmod +x "$2" && (cd "$1" && "$2" --appimage-extract >/dev/null)' _ "$out" "$f") ;;
+		application/x-squashfs) cmd=(unsquashfs "$f") ;;
+		application/x-iso9660-image | application/x-udf) cmd=(7z x -y -o"$out" -- "$f") ;;
+		*)
+			echo "extract: don't know how to extract: $f ($type)" >&2
+			continue
+			;;
+		esac
 
 		command -v "${cmd[0]}" >/dev/null 2>&1 || {
 			echo "extract: missing tool: ${cmd[0]} (for $f)" >&2
 			continue
 		}
+
 		"${cmd[@]}"
 	done
 }
