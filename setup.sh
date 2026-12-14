@@ -983,6 +983,7 @@ install_shared_apt_packages() {
 		bzip2
 		xz-utils
 		rpm2cpio
+		unrar
 	)
 
 	### 💾 File System & Disk Tools
